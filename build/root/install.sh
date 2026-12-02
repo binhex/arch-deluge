@@ -16,22 +16,22 @@ TARGETARCH="${1}"
 shift
 
 if [[ -z "${APPNAME}" ]]; then
-	echo "[warn] App name from build arg is empty, exiting script..."
-	exit 1
+  echo "[warn] App name from build arg is empty, exiting script..."
+  exit 1
 fi
 
 if [[ -z "${RELEASETAG}" ]]; then
-	echo "[warn] Release tag name from build arg is empty, exiting script..."
-	exit 1
+  echo "[warn] Release tag name from build arg is empty, exiting script..."
+  exit 1
 fi
 
 if [[ -z "${TARGETARCH}" ]]; then
-	echo "[warn] Target architecture name from build arg is empty, exiting script..."
-	exit 1
+  echo "[warn] Target architecture name from build arg is empty, exiting script..."
+  exit 1
 fi
 
 # write APPNAME and RELEASETAG to file to record the app name and release tag used to build the image
-echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >> '/etc/image-build-info'
+echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >>'/etc/image-build-info'
 
 # ensure we have the latest builds scripts
 refresh.sh
@@ -40,6 +40,7 @@ refresh.sh
 ####
 
 # call pacman db and package updater script
+# shellcheck source=/dev/null  # upd.sh ships in the base image, not in this repo
 source upd.sh
 
 # define pacman packages
@@ -47,27 +48,30 @@ pacman_packages="deluge"
 
 # install compiled packages using pacman
 if [[ -n "${pacman_packages}" ]]; then
-	# arm64 currently targetting aor not archive, so we need to update the system first
-	if [[ "${TARGETARCH}" == "arm64" ]]; then
-		pacman -Syu --noconfirm
-	fi
-	pacman -S --needed $pacman_packages --noconfirm
+  # arm64 currently targetting aor not archive, so we need to update the system first
+  if [[ "${TARGETARCH}" == "arm64" ]]; then
+    pacman -Syu --noconfirm
+  fi
+  pacman -S --needed $pacman_packages --noconfirm
 fi
 
 # deluge loads its plugins through pkg_resources, which setuptools removed in v82
 # (Feb 2026) - install the standalone redistribution (source: pypa/setuptools) into
 # the system python used by deluge until upstream migrates to importlib
 if ! python3 -c 'import pkg_resources' &>/dev/null; then
-	pacman -S --needed uv --noconfirm
-	cat <<'EOF' > /tmp/pkg_resources_requirements.txt
+  pacman -S --needed uv --noconfirm
+  cat <<'EOF' >/tmp/pkg_resources_requirements.txt
 standard-pkg-resources==1.0.0 --hash=sha256:4cb8701c863000f60637495427121c0da697b395c9088dff7e864bc741a3f2e8
 EOF
-	site_packages=$(python3 -c 'import site; print(site.getsitepackages()[0])')
-	uv pip install --no-cache --no-deps --require-hashes --python "$(command -v python3)" \
-		--target "${site_packages}" -r /tmp/pkg_resources_requirements.txt
-	rm -f /tmp/pkg_resources_requirements.txt "${site_packages}/.lock"
-	pacman -Rns uv --noconfirm
-	python3 -c 'import pkg_resources' || { echo "[crit] Failed to install pkg_resources, exiting build process..." ; exit 1; }
+  site_packages=$(python3 -c 'import site; print(site.getsitepackages()[0])')
+  uv pip install --no-cache --no-deps --require-hashes --python "$(command -v python3)" \
+    --target "${site_packages}" -r /tmp/pkg_resources_requirements.txt
+  rm -f /tmp/pkg_resources_requirements.txt "${site_packages}/.lock"
+  pacman -Rns uv --noconfirm
+  python3 -c 'import pkg_resources' || {
+    echo "[crit] Failed to install pkg_resources, exiting build process..."
+    exit 1
+  }
 fi
 
 # Arch's deluge package backports the importlib plugin loader but not the matching web ui
@@ -75,16 +79,16 @@ fi
 # the three lookups to match the registration
 deluge_lookup_new="component.get('WebPlugin.' + name.lower().replace('-', '_').replace(' ', '_'))"
 sed -i "s~component\.get('WebPlugin\.' + name)~${deluge_lookup_new}~g" \
-	/usr/lib/python3*/site-packages/deluge/ui/web/pluginmanager.py
+  /usr/lib/python3*/site-packages/deluge/ui/web/pluginmanager.py
 
 # custom
 ####
 
 # required as there is no arm64 package for 7zip at present 2025-04-13
 if [[ "${TARGETARCH}" == "arm64" ]]; then
-	curl -o /tmp/7zip.tar.xz -L https://www.7-zip.org/a/7z2600-linux-arm64.tar.xz
+  curl -o /tmp/7zip.tar.xz -L https://www.7-zip.org/a/7z2600-linux-arm64.tar.xz
 else
-	curl -o /tmp/7zip.tar.xz -L https://www.7-zip.org/a/7z2600-linux-x64.tar.xz
+  curl -o /tmp/7zip.tar.xz -L https://www.7-zip.org/a/7z2600-linux-x64.tar.xz
 fi
 
 # extract, remove tar file and move to /usr/bin
@@ -103,15 +107,16 @@ gh.sh --github-owner zakkarry --github-repo deluge-ltconfig --download-type rele
 install_paths="/home/nobody,/usr/share/GeoIP"
 
 # split comma separated string into list for install paths
-IFS=',' read -ra install_paths_list <<< "${install_paths}"
+IFS=',' read -ra install_paths_list <<<"${install_paths}"
 
 # process install paths in the list
 for i in "${install_paths_list[@]}"; do
 
-	# confirm path(s) exist, if not then exit
-	if [[ ! -d "${i}" ]]; then
-		echo "[crit] Path '${i}' does not exist, exiting build process..." ; exit 1
-	fi
+  # confirm path(s) exist, if not then exit
+  if [[ ! -d "${i}" ]]; then
+    echo "[crit] Path '${i}' does not exist, exiting build process..."
+    exit 1
+  fi
 
 done
 
@@ -119,13 +124,15 @@ done
 install_paths=$(echo "${install_paths}" | tr ',' ' ')
 
 # set permissions for container during build - Do NOT double quote variable for install_paths otherwise this will wrap space separated paths as a single string
+# shellcheck disable=SC2086  # intentional: space separated path list, quoting would join it
 chmod -R 775 ${install_paths}
 
 # set permissions for python eggs to be a more restrictive 755, this prevents the warning message thrown by deluge on startup
-mkdir -p /home/nobody/.cache/Python-Eggs ; chmod -R 755 /home/nobody/.cache/Python-Eggs
+mkdir -p /home/nobody/.cache/Python-Eggs
+chmod -R 755 /home/nobody/.cache/Python-Eggs
 
 # In install.sh heredoc, replace the chown section:
-cat <<EOF > /tmp/permissions_heredoc
+cat <<EOF >/tmp/permissions_heredoc
 install_paths="${install_paths}"
 EOF
 
@@ -139,7 +146,7 @@ rm /tmp/permissions_heredoc
 # env vars
 ####
 
-cat <<'EOF' > /tmp/envvars_heredoc
+cat <<'EOF' >/tmp/envvars_heredoc
 
 # source in utility functions, need process_env_var
 source utils.sh
