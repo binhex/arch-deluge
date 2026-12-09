@@ -20,8 +20,8 @@ ADD build/*.conf /etc/supervisor/conf.d/
 # add install bash script
 ADD build/root/*.sh /root/
 
-# add bash script to run deluge
-ADD run/nobody/*.sh /home/nobody/
+# add bash and python runtime scripts for deluge
+ADD run/nobody/*.sh run/nobody/*.py /home/nobody/
 
 # install app
 #############

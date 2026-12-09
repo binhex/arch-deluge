@@ -31,6 +31,7 @@ docker run -d \
     -e GLUETUN_CONTROL_SERVER_USERNAME=<username> \
     -e GLUETUN_CONTROL_SERVER_PASSWORD=<password> \
     -e WEBUI_PORT=<port> \
+    -e ENABLE_WEBUI_AUTOCONNECT=<yes|no> \
     -e DELUGE_DAEMON_LOG_LEVEL=<critical|error|warning|info|debug> \
     -e DELUGE_WEB_LOG_LEVEL=<critical|error|warning|info|debug> \
     -e ENABLE_STARTUP_SCRIPTS=<yes|no> \
@@ -83,6 +84,11 @@ Repository (AUR) via scripts located in the folder `/config/deluge/scripts/`.
 `STARTUP_SCRIPTS_MODE` controls how those scripts are executed, set to `wait`
 (default) to run each script in turn and wait for it to complete before the next
 script runs, or `parallel` to run all scripts at the same time.
+
+`ENABLE_WEBUI_AUTOCONNECT` when set to `no` (default `yes`) stops the container from provisioning the
+Deluge Web UI's default daemon. With the default, the Web UI connects to the daemon inside this
+container by itself after a restart, so it no longer stops on the connection manager; a valid
+default daemon you set yourself is never overwritten.
 
 User ID (PUID) and Group ID (PGID) can be found by issuing the following command
 for the user you want to run the container as:-

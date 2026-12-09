@@ -26,4 +26,5 @@ every start, because `connect_host()` uses the credentials stored in `hostlist.c
 stale, the auto-connect fails with no visible cause.
 
 `ENABLE_WEBUI_AUTOCONNECT=no` skips the entire step (no hostlist creation, no `web.conf` write, no
-credential re-sync), so a user who prefers the connection manager has a documented switch.
+credential re-sync; our own leftover temp files are still swept), so a user who prefers the connection
+manager has a documented switch.

@@ -228,6 +228,15 @@ function deluged() {
   echo "[info] Deluge process listening on port 58846"
 }
 
+function webui_autoconnect() {
+
+  echo "[info] Checking WebUI default daemon..."
+
+  if ! python3 /home/nobody/webui_autoconnect.py; then
+    echo "[warn] Unable to provision the WebUI default daemon, continuing"
+  fi
+}
+
 function main() {
 
   # download geoip
@@ -238,6 +247,8 @@ function main() {
 
   # run deluge daemon
   deluged
+
+  webui_autoconnect
 
   if [[ -z "${WEBUI_PORT}" ]]; then
     echo "[info] Environment variable 'WEBUI_PORT' is not set, defaulting to 8112..."

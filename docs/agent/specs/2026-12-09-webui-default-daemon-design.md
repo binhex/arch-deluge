@@ -99,8 +99,10 @@ hostlist entry; `deluge-web` must not start before `web.conf` is final, because 
 
 ### Helper contract
 
-`webui_autoconnect.py` - arguments: optional `--config-dir <path>`, default `/config` (the suite passes
-it; `start.sh` passes nothing). Environment: `ENABLE_WEBUI_AUTOCONNECT`. Files read and written:
+`webui_autoconnect.py` - python 3 standard library only, with `from __future__ import annotations` so the
+`X | None` hints do not need a 3.10 interpreter to import. Arguments: optional `--config-dir <path>`,
+default `/config` (the suite passes it; `start.sh` passes nothing). Environment:
+`ENABLE_WEBUI_AUTOCONNECT`. Files read and written:
 `auth`, `hostlist.conf`, `web.conf` inside that directory.
 
 - Always exits `0`. A failure is a warning on stdout, never a non-zero status: the worst case must
@@ -111,21 +113,38 @@ it; `start.sh` passes nothing). Environment: `ENABLE_WEBUI_AUTOCONNECT`. Files r
 
 Algorithm, in order:
 
-1. If `ENABLE_WEBUI_AUTOCONNECT` is `no` (case-insensitive), log `[info] ... disabled` and return.
-2. Read the `localclient` line from `/config/auth` (`localclient:<password>:<level>`, split on `:`).
-3. Parse `hostlist.conf` if present: the host ids and the entries.
-4. Hostlist work, only when step 2 and 3 succeeded:
+1. If `ENABLE_WEBUI_AUTOCONNECT` is `no` (case-insensitive), log `[info] ... disabled`, sweep our own
+   leftover temp files (step 2) and return.
+2. Sweep leftover temp files from an earlier killed run: every `.webui-autoconnect-*` file in
+   `/config` and in the resolved directories of `hostlist.conf` and `web.conf`. Only that prefix is
+   touched.
+3. Read the `localclient` line from `/config/auth` (`localclient:<password>:<level>`, split on `:`;
+   a two-field line is accepted and a line with more than three fields is skipped, matching Deluge's
+   own `AuthManager`).
+4. Parse `hostlist.conf` if present: the host ids and the entries.
+5. Hostlist work, only when steps 3 and 4 succeeded:
    - no file: write a new one with the loopback entry.
    - file without a loopback entry: append one.
    - loopback entry whose username is `localclient` and whose password differs from `/config/auth`:
      update the password.
    - loopback entry with any other username: leave the entry alone and log a `[warn]`.
-5. `web.conf` work:
+6. `web.conf` work:
    - absent: write one containing only `default_daemon`.
    - `default_daemon` empty: set it to the loopback host id.
    - `default_daemon` set, but naming an id absent from the hostlist: repoint it to the loopback id.
    - `default_daemon` set and valid: leave the file untouched.
-6. Writes are atomic: temp file in `/config`, `os.replace()` onto the target.
+
+Writes are atomic (temp file in the resolved target's own directory, then `os.replace()`), and the
+loader reads a config file with these rules, matching what Deluge's `Config.load` accepts:
+
+- absent, whitespace-only, or holding only a version header (`{"file": N, "format": 1}`) with
+  nothing after it: treated as absent, so the file is provisioned fresh.
+- a version header followed by text that does not parse (a truncated write): `ConfigError`, so the
+  file is left alone with a `[warn]` rather than rewritten from its header.
+- otherwise the last decodable JSON object is the config, and junk after it is tolerated.
+  That includes a nested fragment: a truncated config body whose inner object still decodes
+  yields that inner object, because Deluge's own `find_json_objects` scanner salvages it the
+  same way.
 
 ### File formats written
 
@@ -166,7 +185,7 @@ would have written (`{"format": 1, "file": file_version}`), so no converter runs
 
 | Condition | Behaviour |
 | --- | --- |
-| `ENABLE_WEBUI_AUTOCONNECT=no` | No edits at all. `[info]` line only. |
+| `ENABLE_WEBUI_AUTOCONNECT=no` | No config edits. `[info]` line only, plus the leftover-temp sweep. |
 | Any other value, including unset | Enabled. An unrecognised non-empty value also logs a `[warn]`. |
 | `/config/auth` missing or has no `localclient` line | `[warn]`, no edits. Deluge regenerates `auth` itself on the next daemon start. |
 | `hostlist.conf` unparseable or not a list of 5-field entries | `[warn]`, no edits. Deluge replaces the file with a fresh id at `deluge-web` start, so any id we wrote would be wrong. |
@@ -178,9 +197,10 @@ would have written (`{"format": 1, "file": file_version}`), so no converter runs
 ## Testing
 
 `tests/webui-autoconnect-test.sh`, same harness conventions as `tests/geoip-refresh-test.sh`: plain
-bash, no framework, fixture `/config` under a temp dir, a `--filter` argument, a `"N tests, M
+bash, no framework, fixture `/config` under a temp dir, a positional test-name filter, a `"N tests, M
 failures"` summary and a non-zero exit on failure. The suite points the helper at its fixture tree with
-`--config-dir`, so nothing runs in a container.
+`--config-dir`, so nothing runs in a container. Run it as a non-root user: two fixtures assert
+permission failures, so the suite exits 1 under root by design.
 
 Cases:
 
@@ -246,7 +266,7 @@ Implementation-level gaps the grill did not settle, decided from the code:
 | Version objects | `{"file": 3, "format": 1}` and `{"file": 2, "format": 1}` | `Config.__version`'s shape; matching it runs no converter |
 | Non-`localclient` username in the loopback entry | Left alone; warning only | a renamed account is a user decision, and rewriting it could break their access |
 | `start.sh` call shape | `python3 /home/nobody/webui_autoconnect.py` guarded by `if ! ...; then echo "[warn]"` | start.sh has no `set -e`, so the guard is what makes the failure visible |
-| File mode of created files | whatever `umask 000` gives, as Deluge's own writes do | `build/deluge.conf` sets `umask = 000`; matching it avoids a permissions mismatch |
+| File mode of config files | created files are `0600`; a rewritten `web.conf` keeps the mode it already had; `hostlist.conf` is always `0600` | Deluge's own `Config.save` writes a `NamedTemporaryFile` (mode `0600`) and `shutil.move`s it over the target, so `0600` is what it produces under any umask. `web.conf` holds the user's chosen mode; `hostlist.conf` carries the daemon password, which can be *rotated*, so a loose existing mode could expose a password that was not in the file before |
 
 ## Deliberate non-changes
 
