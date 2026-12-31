@@ -1,5 +1,8 @@
 # The password toggle keeps the arch-delugevpn name and defaults to yes
 
+> **Superseded by [ADR 0007](0007-enable-webui-password-name.md):** the variable is now
+> `ENABLE_WEBUI_PASSWORD`. The text below records the original decision.
+
 The variable is `DELUGE_ENABLE_WEBUI_PASSWORD` with default `yes`, matching the archived
 `arch-delugevpn` image so environment files and documentation carried over during a migration to
 `arch-deluge` + Gluetun keep working and no existing user's exposure changes.
