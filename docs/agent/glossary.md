@@ -36,3 +36,15 @@ _Avoid_: stale host, broken default
 The `/config` bind mount holding daemon, web UI and plugin state, persisted across container
 restarts and image updates.
 _Avoid_: appdata, data dir
+
+**Web UI password**:
+The Deluge web UI's own login password, stored salted and hashed in `/config/web.conf` (`pwd_salt`,
+`pwd_sha1`) and checked when someone submits the Login window. It is unrelated to the daemon
+`localclient` credentials in `/config/auth`.
+_Avoid_: web password, UI password
+
+**Passwordless web UI**:
+The mode requested with `DELUGE_ENABLE_WEBUI_PASSWORD=no`: every request that reaches the web port
+is treated as a logged-in admin and the Login window is never shown. Access control is then the
+port's exposure or a reverse proxy.
+_Avoid_: no auth, open UI, disabled login
