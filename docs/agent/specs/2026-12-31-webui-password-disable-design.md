@@ -1,15 +1,16 @@
 # Disable the web UI password with a runtime auth hook
 
-- **Status:** approved design (grilled 2026-12-31), implementation pending
+- **Status:** approved design (grilled 2026-12-31), implemented
 - **Date:** 2026-12-31
 - **Target:** `/data/arch-deluge`, branch `master` only (ADR 0003)
-- **Reported by:** GitHub issue #18 - an `arch-delugevpn` migration wants
-  `DELUGE_ENABLE_WEBUI_PASSWORD=no` parity (or a documented supported way to disable web UI auth),
-  and flags the old image's internal-file patching as brittle across Deluge updates.
+- **Reported by:** GitHub issue #18 - an `arch-delugevpn` migration wants a passwordless Web UI
+  option (now `ENABLE_WEBUI_PASSWORD=no`) for parity with `arch-delugevpn`, or a documented
+  supported way to disable web UI auth, and flags the old image's internal-file patching as
+  brittle across Deluge updates.
 
 ## Problem
 
-The archived `arch-delugevpn` image supported `DELUGE_ENABLE_WEBUI_PASSWORD=no`, which removed the
+The archived `arch-delugevpn` image supported a passwordless Web UI option, which removed the
 Deluge Web UI Login window. `arch-deluge` has no equivalent, so a user who moved to `arch-deluge` +
 Gluetun loses the passwordless UI even when a reverse proxy already guards external access.
 
@@ -42,7 +43,7 @@ Facts verified in the Deluge 2.2.0 source (the version Arch packages, PKGBUILD `
 
 ## Goal
 
-With `DELUGE_ENABLE_WEBUI_PASSWORD=no`, browsing to the web UI port lands directly in the admin UI:
+With `ENABLE_WEBUI_PASSWORD=no`, browsing to the web UI port lands directly in the admin UI:
 no Login window, no "Change Default Password" dialog, and all JSON RPC, upload and tracker-icon
 endpoints work without a session cookie. With the default (`yes`) nothing changes - the Login window
 and the stored `web.conf` password behave exactly as Deluge ships them. The mechanism is built to
@@ -56,9 +57,9 @@ build-time gate fails the image build when a hook point disappears.
 - `run/nobody/webui_password.py` - new python helper, the wrapper and the runtime auth hook, plus a
   `--check` mode used by the build gate and at container start
 - `run/nobody/start.sh` - selects the helper as `portset.sh`'s `--app-parameters` only when
-  `DELUGE_ENABLE_WEBUI_PASSWORD=no`, otherwise leaves `/usr/bin/deluge-web`; warns on an
+  `ENABLE_WEBUI_PASSWORD=no`, otherwise leaves `/usr/bin/deluge-web`; warns on an
   unrecognised non-empty value
-- `build/root/install.sh` - add `DELUGE_ENABLE_WEBUI_PASSWORD:yes` to the `env_vars` array
+- `build/root/install.sh` - add `ENABLE_WEBUI_PASSWORD:yes` to the `env_vars` array
   (`/usr/bin/init.sh`), and run `python3 /home/nobody/webui_password.py --check` as a build gate
   after the deluge package install and plugin-manager patch, exiting `[crit]` on failure
 - `README.md` - env var in the usage block plus a Notes paragraph stating the exposure and default
@@ -80,9 +81,9 @@ recorded.
 | --- | --- | --- | --- |
 | 1 | Disable by a runtime auth hook in-process, no Deluge source or JS file edits | Build-time source patch + verify; runtime `sed` in `start.sh`; document only | ADR 0004 |
 | 2 | Anyone who can reach the web port gets admin, no Login window (parity) | Loopback-only bypass; any-password-with-prompt; CIDR allow-list | ADR 0004 |
-| 3 | `DELUGE_ENABLE_WEBUI_PASSWORD`, default `yes` | `ENABLE_WEBUI_PASSWORD`; default `no`; both names as aliases | ADR 0005, *Web UI password* |
+| 3 | `ENABLE_WEBUI_PASSWORD`, default `yes` | Keep the previous arch-delugevpn-derived name (ADR 0005, superseded by ADR 0007); default `no`; both names as aliases | ADR 0007, *Web UI password* |
 | 4 | Missing hook point fails the image build; if it slips through, start logs `[warn]` and runs with the password prompt (fail-closed) | Warn-at-start only; refuse to start the container; silent no-op | ADR 0004 |
-| 5 | Only `no` (case-insensitive) disables; any other value enables and an unrecognised non-empty value logs `[warn]` | `no/false/0` accepted; strict `yes`/`no` only | ADR 0005 |
+| 5 | Only `no` (case-insensitive) disables; any other value enables and an unrecognised non-empty value logs `[warn]` | `no/false/0` accepted; strict `yes`/`no` only | ADR 0005, ADR 0007 |
 | 6 | Hook grants admin + a live session via `check_request`/`check_session` (the existing JS then skips the Login window) | Any-password + JS auto-submit patch; any-password only with prompt | ADR 0006 |
 | 7 | `start.sh` routes `deluge-web` through the wrapper only when the variable is `no`; the default path stays `/usr/bin/deluge-web` | Always launch via wrapper; `PYTHONPATH` sitecustomize | ADR 0006 |
 | 8 | Hook also accepts any password so a reached Login window is dismissible; `first_login` reads false in memory only; no `/config` writes | Leave Logout broken; persist `first_login: false` to `web.conf` | ADR 0006 |
@@ -103,7 +104,7 @@ build time (install.sh)
 container start (start.sh main())
   ...
   webui_autoconnect                 # unchanged
-  app_parameters = /usr/bin/deluge-web                 # DELUGE_ENABLE_WEBUI_PASSWORD != no
+  app_parameters = /usr/bin/deluge-web                 # ENABLE_WEBUI_PASSWORD != no
                  | /home/nobody/webui_password.py      # == no
   portset.sh ... --app-parameters "${app_parameters}" ...
 ```
@@ -126,28 +127,36 @@ tests can run against a stub `deluge` package.
 
 - Imports Deluge's web modules and verifies every hook point exists and is callable with the
   expected shape: `deluge.common.AUTH_LEVEL_ADMIN`; `deluge.ui.web.auth.Auth` with
-  `check_request`, `check_session`, `check_password` and `delete_session`;
-  `deluge.ui.web.json_api.WebApi` with `get_config`; `deluge.ui.web.start`;
+  `check_request`, `check_session`, `check_password`, `delete_session`, `login` and
+  `change_password`; `deluge.ui.web.json_api.WebApi` with `get_config`; `deluge.ui.web.start`;
   `deluge.ui.web.server.DelugeWeb`.
   Signature checks: `check_request` accepts `(request, method=None, level=None)`, `check_session`
   accepts `(session_id=None)`, `check_password` accepts `(password)`, `delete_session` accepts no
-  required arguments, `get_config` accepts `(self)`.
+  required arguments, `login` accepts `(password)`, `change_password` accepts
+  `(old_password, new_password)`, `get_config` accepts `(self)`; the exact parameter names, order,
+  defaults and positional-or-keyword kinds are enforced (reordered or variadic shapes fail).
+  `twisted.web.http.Request` must expose callable `getCookie` and `addCookie`. The exported methods
+  (`check_session`, `delete_session`, `login`, `change_password`, `get_config`) must carry
+  `_json_export` and `_json_auth_level`.
 - Exits `0` and prints a short `[info] Web UI auth hook points verified ...` line when all are
   present; exits `1` with a `[crit]` line naming the first missing/changed hook point otherwise.
 - Never starts Deluge, never touches `/config`.
 
 **Mode 2: normal invocation** (any other argv - the deluge-web arguments)
 
-1. Read `DELUGE_ENABLE_WEBUI_PASSWORD` from the environment. If it is not `no`
+1. Read `ENABLE_WEBUI_PASSWORD` from the environment. If it is not `no`
    (case-insensitive), call `deluge.ui.web.start()` with `sys.argv` untouched and return; the
    helper is a pure passthrough.
 2. `no`: run the same hook-point check as `--check`.
    - Check fails: print `[warn] Web UI password disable skipped: <reason>` and call
      `deluge.ui.web.start()` unpatched (fail-closed, container still starts).
-   - Check passes: print one
-     `[warn] Web UI password disabled (DELUGE_ENABLE_WEBUI_PASSWORD=no): anyone who can reach the
-     web port has admin access`, apply the hook, then call `deluge.ui.web.start()`.
-3. The helper always exits with whatever `deluge.ui.web.start()` exits with; it never exits
+   - Check passes: apply the hook, then print one
+     `[warn] Web UI password disabled (ENABLE_WEBUI_PASSWORD=no): anyone who can reach the
+     web port has admin access`, then call `deluge.ui.web.start()`.
+   - Apply fails partway and a rollback restore also fails: the helper logs the `[crit]`
+     `partially patched` and `Web UI password disable partially applied: <reason>` lines, prints
+     the same exposure `[warn]`, and starts `deluge-web` with the remaining hooks active.
+3. The helper exits with whatever `deluge.ui.web.start()` returns (0 for `None`); it never exits
    before starting deluge-web (except `--check`).
 
 ### Hook behaviour
@@ -159,14 +168,16 @@ attributes (`_json_export`, `_json_auth_level`) survive - without them `JSON._ex
 
 | Hook | Required behaviour |
 | --- | --- |
-| `Auth.check_request` | Never raises `NotAuthorizedError`; sets `request.auth_level = AUTH_LEVEL_ADMIN` and a non-empty string `request.session_id` (a valid session from the cookie if one exists, otherwise a fixed synthetic id) so `update_ui` grid state and the event queue work |
+| `Auth.check_request` | Never raises `NotAuthorizedError`; sets `request.auth_level = AUTH_LEVEL_ADMIN` and `request.session_id` from the hook-owned `webui_password_session` cookie, or a generated uuid4 hex stored in that cookie when absent, so per-client event-queue and `update_ui` grid-state keys do not collide and Deluge's `_session_id` login cookie does not disturb them |
 | `Auth.check_session` | Returns true for an unauthenticated request, so the browser skips the Login window on page load |
-| `Auth.check_password` | Returns true for any password, including empty, so `auth.login` succeeds and a Login window reached via Logout is dismissible; `auth.login` itself stays Deluge's own and creates a real session/cookie |
-| `Auth.delete_session` | Returns true without raising, so the Logout button's RPC succeeds and shows the Login window instead of an error |
+| `Auth.check_password` | Returns true for any password, including empty, so `auth.login` succeeds and a Login window reached via Logout is dismissible |
+| `Auth.delete_session` | Returns true without raising and clears stored sessions, so the Logout button's RPC succeeds, shows the Login window instead of an error, and no pre-existing session can survive re-enabling the password |
+| `Auth.login` | Deluge's own login creates the session/cookie; the hook then removes any session it newly added from `config['sessions']`, so passwordless logins leave nothing behind to persist to `web.conf` and survive re-enabling the password |
+| `Auth.change_password` | Returns false, so the Preferences "Change Password" action cannot rewrite the stored `web.conf` password while the password is disabled |
 | `WebApi.get_config` | Returns the original copy with `first_login` set to false, so no "Change Default Password" dialog appears; the config object and `/config/web.conf` are untouched |
 
 The hook writes no file and mutates no persisted config: `first_login` is changed only in the copy
-`get_config()` returns, and the synthetic session id is a request-local string, not an entry in
+`get_config()` returns, and the per-client session id is cookie-derived, not an entry in
 `config['sessions']`. The stored `pwd_salt`/`pwd_sha1` in `web.conf` are left exactly as they are;
 setting the variable back to `yes` restores Deluge's normal password prompt with the same password.
 
@@ -177,7 +188,7 @@ A small function (e.g. `webui_auth_params`) selects `--app-parameters`:
 - variable is `no` (case-insensitive, including when exported by `init.sh`): the helper path.
 - unset, empty, `yes` or any other value: `/usr/bin/deluge-web` (unchanged default).
 - an unrecognised non-empty value (not `yes`/`no` case-insensitive): log
-  `[warn] Unrecognised DELUGE_ENABLE_WEBUI_PASSWORD value '<value>', Web UI password stays enabled`.
+  `[warn] Unrecognised ENABLE_WEBUI_PASSWORD value '<value>', Web UI password stays enabled`.
 
 The `portset.sh` invocation keeps its current argument order and line shape; only the
 `--app-parameters` value comes from the variable. No other function or ordering changes.
@@ -186,11 +197,12 @@ The `portset.sh` invocation keeps its current argument order and line shape; onl
 
 | Condition | Behaviour |
 | --- | --- |
-| `DELUGE_ENABLE_WEBUI_PASSWORD=no`, hook points present | Patching applied, `[warn]` exposure line on stdout, web UI passwordless |
+| `ENABLE_WEBUI_PASSWORD=no`, hook points present | Patching applied, `[warn]` exposure line on stdout, web UI passwordless |
 | Variable unset, empty, `yes` or any other value | `/usr/bin/deluge-web` started unchanged; helper not used |
 | Variable unrecognised non-empty (e.g. `flase`) | `[warn]` from `start.sh`, password stays enabled |
 | Hook point missing at image build | `install.sh` prints `[crit]` naming the missing point and exits non-zero; no image is produced |
 | Hook point missing at container start (image built before a Deluge update slipped in) | Helper prints `[warn]` and starts unpatched deluge-web; the Login window works normally, container stays up |
+| Hook apply fails and a rollback restore fails too | Helper logs `[crit]` partially patched + partially applied + the exposure `[warn]` and starts deluge-web with the remaining hooks active |
 | Deluge's `auth.login` called after Logout | `check_password` accepts any password, session created as usual; no error |
 | `deluge-web` crashed/restarted by the container runtime | Restart goes through the same `start.sh` invocation path, so the wrapper or original is chosen again |
 | `web.conf` absent or corrupt | Not touched by the hook; the existing `webui_autoconnect` helper's handling applies |
@@ -202,10 +214,12 @@ The `portset.sh` invocation keeps its current argument order and line shape; onl
 `"N tests, M failures"` summary, non-zero exit on failure. Deluge is not installed on the dev host,
 so fixtures supply a stub `deluge` package on `PYTHONPATH` (temp dir) with `Auth`, `WebApi`,
 `WebApi.get_config`, `AUTH_LEVEL_ADMIN` and a `deluge.ui.web.start` that records its `sys.argv` and
-exits 0, plus a request object implementing `getCookie`/`addCookie`/`auth_level`/`session_id`.
-The stub `Auth` keeps the real method shapes, `_json_export` markers on `check_session` /
-`delete_session`, and Deluge's original `check_password`/`check_request` logic so tests can assert
-the patch changed behaviour.
+exits 0, plus a request object carrying `auth_level`, `session_id`, `base`, `getCookie` and
+`addCookie`.
+The stub `Auth` keeps the real method shapes, `_json_export`/`_json_auth_level` markers on
+`check_session` / `delete_session` / `login` / `change_password` (and `WebApi.get_config`), and
+Deluge's original `check_password`/`check_request`/`login` logic so tests can assert the patch
+changed behaviour.
 
 Cases:
 
@@ -222,13 +236,20 @@ Cases:
 | 9 | variable `no`, broken stub (`check_request` missing) | `[warn]` skip line, stub `start()` still called unpatched, exit 0 |
 | 10 | `start.sh` wiring | `no` selects `/home/nobody/webui_password.py`, `yes`/unset selects `/usr/bin/deluge-web`; `portset.sh` line keeps `--app-parameters` before the deluge-web args |
 | 11 | `start.sh` wiring | unrecognised value logs the `[warn]` and still selects `/usr/bin/deluge-web` |
-| 12 | `install.sh` | `env_vars` contains `DELUGE_ENABLE_WEBUI_PASSWORD:yes:false:false`; `--check` gate runs after the deluge package install and exits `[crit]` on failure |
+| 12 | `install.sh` | `env_vars` contains `ENABLE_WEBUI_PASSWORD:yes:false:false`; `--check` gate runs after the deluge package install and exits `[crit]` on failure |
 | 13 | `README.md` | usage block lists the variable; Notes states the exposure and default |
 | 14 | `--check` isolation | running `--check` with `--config`/`--port`-less argv, or `--check` from an arbitrary cwd, never starts the web server and reads no `/config` |
+| 15 | variable `no`, patched stub | `Auth.login` drops created sessions on normal, list-format and raising logins; `change_password("deluge", ...)` refused and `pwd_salt`/`pwd_sha1` unchanged |
+| 16 | variable `no`, patched stub | per-client session id stored in the hook-owned `webui_password_session` cookie, stable across Deluge login-cookie rewrite, invalid cookie replaced by a 32-hex id |
+| 17 | variable `no`, cookie API failures | cookie read/write failures log `[warn]` and continue |
+| 18 | variable `no`, apply/rollback failure | clean failure starts unpatched; failed restore logs `[crit]` partially patched/applied plus exposure `[warn]` |
+| 19 | helper start exit code | helper exits with `deluge.ui.web.start()`'s integer status (0 for `None`) |
+| 20 | `--check` hook points/markers | missing marker, signature, class, start, login or change_password fails the gate with `[crit]` naming it |
 
 Mutation checks before hand-off, in the style of the previous suites: remove each hook override in
-turn (`check_request`, `check_session`, `check_password`, `delete_session`, `get_config`), drop
-`functools.wraps`, swap the `no` comparison for `yes`, and confirm the named test fails.
+turn (`check_request`, `check_session`, `check_password`, `delete_session`, `change_password`,
+`login`, `get_config`), remove each exported method's marker check, drop `functools.wraps`, swap the
+`no` comparison for `yes`, and confirm the named test fails.
 
 Run also: `bash tests/webui-autoconnect-test.sh` and `bash tests/geoip-refresh-test.sh` (no
 regression), `shellcheck` and `shfmt -d -i 2 -ci` on `start.sh`, `install.sh` and the suite,
@@ -239,21 +260,26 @@ previous change).
 
 In a built image, not just the bash suite:
 
-1. `DELUGE_ENABLE_WEBUI_PASSWORD=no` with a fresh `/config`: `:8112` opens directly on the torrent
+1. `ENABLE_WEBUI_PASSWORD=no` with a fresh `/config`: `:8112` opens directly on the torrent
    UI - no Login window, no "Change Default Password" dialog; container log has the `[warn]`
    exposure line; the image built past the `--check` gate.
 2. Same container, `docker restart`: still no prompt (the hook is reapplied on every start).
 3. While passwordless: click Logout, then Login with an empty password - back in the UI.
 4. While passwordless: upload a `.torrent` file through the UI (exercises the `/upload` resource's
    direct `check_request`) and confirm it works without a session cookie.
-5. `DELUGE_ENABLE_WEBUI_PASSWORD=yes` (or unset) on the same `/config`: Login window appears and
+5. `ENABLE_WEBUI_PASSWORD=yes` (or unset) on the same `/config`: Login window appears and
    the previously stored web UI password (or default `deluge`) works; `web.conf` is unchanged by
    the hook.
 6. `python3 /home/nobody/webui_password.py --check` inside the built image exits 0;
    `docker build` fails with `[crit]` if a hook name is removed from the check's expectations
    (verify by temporarily breaking the check in a scratch build, not by shipping it broken).
-7. `DELUGE_ENABLE_WEBUI_PASSWORD=no` together with `ENABLE_WEBUI_AUTOCONNECT=yes`: both the
+7. `ENABLE_WEBUI_PASSWORD=no` together with `ENABLE_WEBUI_AUTOCONNECT=yes`: both the
    passwordless UI and the auto-connected daemon work together.
+8. In passwordless mode confirm the container healthcheck and process supervision behave as in
+   default mode (the base-image `healthcheck.sh` and `portset.sh` match the wrapper's process
+   command line), and that `--check` inside the image has no import-time side effects. The stub
+   suite cannot exercise real Deluge, the base-image scripts or a container; these checks are the
+   release gate for that gap.
 
 ## Risks
 
@@ -279,11 +305,11 @@ Implementation-level gaps the grill did not settle, decided from the code:
 | --- | --- | --- |
 | Helper file name and form | `run/nobody/webui_password.py`, executable with `#!/usr/bin/env python3`, one file for wrapper and `--check` | `portset.sh --app-parameters` takes a program path; the Dockerfile already ships `run/nobody/*.py`; one file keeps the hook list in one place |
 | How the wrapper starts deluge-web | import `deluge.ui.web` and call its `start()` in-process after patching, `sys.argv` untouched | the console entry point is `deluge.ui.web:start` (`Web().start()`), which reads `sys.argv`; subprocess would need its own process management |
-| Patch timing | before `DelugeWeb()` is constructed (class-level overrides at module import time inside the helper) | `Auth` is instantiated in `DelugeWeb.__init__` and `JSON.register_object` inspects `_json_export` when components register |
+| Patch timing | before `DelugeWeb()` is constructed (class-level overrides applied at run time in `main()` before `start()`) | `Auth` is instantiated in `DelugeWeb.__init__` and `JSON.register_object` inspects `_json_export` when components register |
 | Why `functools.wraps` is mandatory | preserves `_json_export` and `_json_auth_level` on the overridden exported methods | `Auth.check_request` raises `Exception('Not an exported method')` if `_json_export` is missing |
 | Suppressing first-login dialog | patch `WebApi.get_config` to set `first_login` false in the returned copy | the index page reads that copy; the config object and `web.conf` stay untouched |
 | Logout handling | override `Auth.delete_session` to return true without raising | the toolbar always shows the Login window after a successful logout; with `check_password` accepting anything, an empty click logs back in |
-| How `start.sh` decides | read `DELUGE_ENABLE_WEBUI_PASSWORD` at `portset.sh` call time with a default of `yes` | `init.sh` exports the default from the `env_vars` array, but `start.sh` may be run directly in tests |
-| Tap into `env_vars` in `install.sh` | add `"DELUGE_ENABLE_WEBUI_PASSWORD:yes:false:false"` | every documented environment variable in this image is processed there by `process_env_var` |
+| How `start.sh` decides | read `ENABLE_WEBUI_PASSWORD` at `portset.sh` call time with a default of `yes` | `init.sh` exports the default from the `env_vars` array, but `start.sh` may be run directly in tests |
+| Tap into `env_vars` in `install.sh` | add `"ENABLE_WEBUI_PASSWORD:yes:false:false"` | the other documented variables use the same mechanism for defaults (`ENABLE_WEBUI_AUTOCONNECT` is read directly by its helper) |
 | Build gate placement | right after the plugin-manager `sed` in `install.sh`, before the custom section | deluge and its Python deps are installed by then, and the `/home/nobody` copy already exists from the Dockerfile `ADD` |
 | Test stub strategy | stub `deluge` package on `PYTHONPATH` under the suite's temp dir | Deluge is not installed on the dev host; stub methods mirror Deluge's shapes and export markers |

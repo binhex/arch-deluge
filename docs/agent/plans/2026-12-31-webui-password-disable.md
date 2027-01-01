@@ -1,24 +1,30 @@
 # Disable the Web UI Password Implementation Plan
 
+> **Superseded/historical plan:** the implementation diverged during review and tech-debt: session
+> ids are per-client cookie-derived (`_client_session_id`) rather than a shared synthetic id,
+> `Auth.login`/`Auth.change_password`/export-marker checks were added, and the suites now run
+> 43/55/31 tests. See `docs/agent/specs/2026-12-31-webui-password-disable-design.md` and ADRs
+> 0004-0007 (0005 superseded by 0007) for the settled behaviour.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use sub-agents (recommended) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give the image `DELUGE_ENABLE_WEBUI_PASSWORD=no` parity so the Deluge Web UI opens without a Login window, using a runtime Python auth hook that fails the image build if Deluge's internals change.
+**Goal:** Give the image `ENABLE_WEBUI_PASSWORD=no` parity so the Deluge Web UI opens without a Login window, using a runtime Python auth hook that fails the image build if Deluge's internals change.
 
 **Architecture:** One stdlib-only helper `run/nobody/webui_password.py` is both the `deluge-web` wrapper (applies the hook in-process when the variable is `no`) and the `--check` validator (called from `install.sh` and at container start). `run/nobody/start.sh` selects the helper only when the variable is `no`; `build/root/install.sh` adds the env var default and the build gate; `README.md` documents the exposure; a stub-Deluge bash suite pins every case.
 
 **Tech Stack:** python3 (stdlib only), bash, Docker image build, shellcheck, shfmt, `uvx ruff`, `uvx mypy`, markdownlint.
 
-**Spec:** `docs/agent/specs/2026-12-31-webui-password-disable-design.md` - read it in full alongside this plan. Terms are from `docs/agent/glossary.md` (*Web UI password*, *Passwordless web UI*). ADRs 0004-0006 in `docs/agent/decisions/` are settled decisions, not options to reopen.
+**Spec:** `docs/agent/specs/2026-12-31-webui-password-disable-design.md` - read it in full alongside this plan. Terms are from `docs/agent/glossary.md` (*Web UI password*, *Passwordless web UI*). ADRs 0004-0007 in `docs/agent/decisions/` are settled decisions, not options to reopen.
 
 ## Global Constraints
 
 - Branch `master` only; do not touch `libtorrentv1`, `arch-delugevpn`, or the Gluetun loop.
-- `DELUGE_ENABLE_WEBUI_PASSWORD` defaults to `yes`; only `no` (case-insensitive, surrounding whitespace trimmed) disables; an unrecognised non-empty value logs `[warn]` and leaves the password enabled.
+- `ENABLE_WEBUI_PASSWORD` defaults to `yes`; only `no` (case-insensitive, surrounding whitespace trimmed) disables; an unrecognised non-empty value logs `[warn]` and leaves the password enabled.
 - Helper is python 3 stdlib only, `from __future__ import annotations`, type hints on every function, docstrings on the module and every non-`_` function, ASCII only, max 50 non-blank lines per function, `pyproject.toml` ruff `line-length = 120`, mypy `python_version = "3.11"`.
 - The hook writes no file and mutates no persisted config: `first_login` is false only in the copy `WebApi.get_config()` returns; `web.conf`'s `pwd_salt`/`pwd_sha1` are never touched; the synthetic session id is a request-local string (`webui-passwordless`), not an entry in `config['sessions']`.
 - `start.sh` keeps `/usr/bin/deluge-web` unless the variable is `no`; the wrapper path is `/home/nobody/webui_password.py`; the `portset.sh` invocation keeps its argument order.
 - Build gate is `python3 /home/nobody/webui_password.py --check` run from `install.sh` after the deluge install and plugin-manager `sed`; it exits `[crit]` + `1` on failure. At container start the same check warns (`Web UI password disable skipped: <reason>`) and starts deluge-web unpatched.
-- Active mode prints exactly one `[warn]` line: `Web UI password disabled (DELUGE_ENABLE_WEBUI_PASSWORD=no): anyone who can reach the web port has admin access`.
+- Active mode prints exactly one `[warn]` line: `Web UI password disabled (ENABLE_WEBUI_PASSWORD=no): anyone who can reach the web port has admin access`.
 - Log style `[info] ...`, `[warn] ...`, `[crit] ...`; the new bash suite follows `tests/webui-autoconnect-test.sh` conventions (`set -euo pipefail`, `umask 000`, `expect_eq`/`expect_contains`, per-test `WORK=$(mktemp -d)`, positional filter, `"N tests, M failures"` summary, non-zero exit on failure).
 - Every override wraps the original with `functools.wraps` so `_json_export` / `_json_auth_level` survive.
 - Do not commit; the chain commits once in `finalising`.
@@ -150,14 +156,14 @@ WebApi.get_config._json_auth_level = 10
 Runners:
 
 ```bash
-# run_helper [value] - no argument unsets DELUGE_ENABLE_WEBUI_PASSWORD
+# run_helper [value] - no argument unsets ENABLE_WEBUI_PASSWORD
 function run_helper() {
   local out status=0
   if (($#)); then
-    out=$(DELUGE_ENABLE_WEBUI_PASSWORD="${1}" PYTHONPATH="${WORK}/stub" \
+    out=$(ENABLE_WEBUI_PASSWORD="${1}" PYTHONPATH="${WORK}/stub" \
       STUB_START_LOG="${WORK}/start.log" python3 "${HELPER}" --do-not-daemonize --port 8112 2>&1) || status=$?
   else
-    out=$(env -u DELUGE_ENABLE_WEBUI_PASSWORD PYTHONPATH="${WORK}/stub" \
+    out=$(env -u ENABLE_WEBUI_PASSWORD PYTHONPATH="${WORK}/stub" \
       STUB_START_LOG="${WORK}/start.log" python3 "${HELPER}" --do-not-daemonize --port 8112 2>&1) || status=$?
   fi
   HELPER_OUTPUT="${out}"
@@ -290,7 +296,7 @@ Expected: every test FAILs because `run/nobody/webui_password.py` does not exist
 Module docstring, `from __future__ import annotations`, imports `inspect`, `os`, `sys`, `typing.Any`. Signatures:
 
 - `log_info(message: str) -> None`, `log_warn(message: str) -> None`, `log_crit(message: str) -> None` - `print(f"[level] {message}")` like `webui_autoconnect.py`.
-- `ENV_VAR = "DELUGE_ENABLE_WEBUI_PASSWORD"` (module constant).
+- `ENV_VAR = "ENABLE_WEBUI_PASSWORD"` (module constant).
 - `hook_point_problems() -> list[str]`: imports `deluge.common`, `deluge.ui.web.auth`, `deluge.ui.web.json_api`, `deluge.ui.web`, `deluge.ui.web.server` inside `try ... except Exception as ex: return [f"import failed: {type(ex).__name__}: {ex}"]`. Then checks, each returning a problem string containing the dotted name:
   - `deluge.common.AUTH_LEVEL_ADMIN` exists;
   - `deluge.ui.web.auth.Auth` has callable `check_request`, `check_session`, `check_password`, `delete_session`; `deluge.ui.web.json_api.WebApi` has callable `get_config`; `deluge.ui.web.start` callable; `deluge.ui.web.server.DelugeWeb` exists;
@@ -337,7 +343,7 @@ function test_passwordless_hook_grants_admin_and_session() {
   expect_eq 'False' "$(field first_login)" "first_login must read false" || return 1
   expect_eq '0' "$(field get_config_has_secrets)" "get_config must still hide secrets" || return 1
   expect_contains "${HELPER_OUTPUT}" \
-    '[warn] Web UI password disabled (DELUGE_ENABLE_WEBUI_PASSWORD=no): anyone who can reach the web port has admin access' \
+    '[warn] Web UI password disabled (ENABLE_WEBUI_PASSWORD=no): anyone who can reach the web port has admin access' \
     "the exposure warning must be printed" || return 1
   expect_eq '1' "$(grep -c 'Web UI password disabled' <<<"${HELPER_OUTPUT}")" "exactly one exposure warning" || return 1
 }
@@ -407,7 +413,7 @@ Add `import functools` and:
                 log_warn(f"Web UI password disable skipped: {type(ex).__name__}: {ex}")
             else:
                 log_warn(
-                    "Web UI password disabled (DELUGE_ENABLE_WEBUI_PASSWORD=no): "
+                    "Web UI password disabled (ENABLE_WEBUI_PASSWORD=no): "
                     "anyone who can reach the web port has admin access"
                 )
     _run_deluge_web()
@@ -445,9 +451,9 @@ function run_start_sh_selector() {
     return 1
   fi
   if [[ "${value}" == "__unset__" ]]; then
-    env -u DELUGE_ENABLE_WEBUI_PASSWORD bash -c "set -euo pipefail"$'\n'"${fn}"$'\nwebui_auth_parameters' 2>&1
+    env -u ENABLE_WEBUI_PASSWORD bash -c "set -euo pipefail"$'\n'"${fn}"$'\nwebui_auth_parameters' 2>&1
   else
-    DELUGE_ENABLE_WEBUI_PASSWORD="${value}" bash -c "set -euo pipefail"$'\n'"${fn}"$'\nwebui_auth_parameters' 2>&1
+    ENABLE_WEBUI_PASSWORD="${value}" bash -c "set -euo pipefail"$'\n'"${fn}"$'\nwebui_auth_parameters' 2>&1
   fi
 }
 
@@ -466,7 +472,7 @@ function test_start_sh_warns_on_unrecognised_value() {
   local out
   out=$(run_start_sh_selector flase)
   expect_contains "${out}" '/usr/bin/deluge-web' "an unrecognised value must keep deluge-web" || return 1
-  expect_contains "${out}" "[warn] Unrecognised DELUGE_ENABLE_WEBUI_PASSWORD value 'flase'" \
+  expect_contains "${out}" "[warn] Unrecognised ENABLE_WEBUI_PASSWORD value 'flase'" \
     "the unrecognised value must warn" || return 1
 }
 
@@ -501,7 +507,7 @@ Add before `function main() {`:
 ```bash
 function webui_auth_parameters() {
 
-  local value="${DELUGE_ENABLE_WEBUI_PASSWORD:-}"
+  local value="${ENABLE_WEBUI_PASSWORD:-}"
   local lower="${value,,}"
 
   # trim surrounding whitespace, matching the helper's value rule
@@ -516,7 +522,7 @@ function webui_auth_parameters() {
   ""|yes)
     ;;
   *)
-    echo "[warn] Unrecognised DELUGE_ENABLE_WEBUI_PASSWORD value '${value}', Web UI password stays enabled" >&2
+    echo "[warn] Unrecognised ENABLE_WEBUI_PASSWORD value '${value}', Web UI password stays enabled" >&2
     ;;
   esac
 
@@ -541,13 +547,13 @@ Run: `bash tests/webui-password-test.sh` -> `18 tests, 0 failures`; `shellcheck 
 
 **Interfaces:**
 - Consumes: `python3 /home/nobody/webui_password.py --check` from Task 1.
-- Produces: `DELUGE_ENABLE_WEBUI_PASSWORD` default `yes` exported by `/usr/bin/init.sh`; a failed build check exits `1` with `[crit]`.
+- Produces: `ENABLE_WEBUI_PASSWORD` default `yes` exported by `/usr/bin/init.sh`; a failed build check exits `1` with `[crit]`.
 
 - [ ] **Step 1: Write the Task 4 failing tests**
 
 ```bash
 function test_install_sh_has_env_var_default() {
-  expect_eq '1' "$(grep -c '"DELUGE_ENABLE_WEBUI_PASSWORD:yes:false:false"' "${INSTALL_SH}")" \
+  expect_eq '1' "$(grep -c '"ENABLE_WEBUI_PASSWORD:yes:false:false"' "${INSTALL_SH}")" \
     "env_vars must process the variable with default yes" || return 1
 }
 
@@ -578,7 +584,7 @@ Expected: FAIL - no matching `env_vars` entry.
 In the `env_vars` heredoc add, after `"DELUGE_WEB_LOG_LEVEL:info:false:false"`:
 
 ```text
-	"DELUGE_ENABLE_WEBUI_PASSWORD:yes:false:false"
+	"ENABLE_WEBUI_PASSWORD:yes:false:false"
 ```
 
 After the pluginmanager `sed -i` block (before `# custom`) add:
@@ -612,9 +618,9 @@ Run: `bash tests/webui-password-test.sh` -> `20 tests, 0 failures`; `shellcheck 
 
 ```bash
 function test_readme_documents_webui_password() {
-  expect_eq '1' "$(grep -c -- '-e DELUGE_ENABLE_WEBUI_PASSWORD=<yes|no>' "${README}")" \
+  expect_eq '1' "$(grep -c -- '-e ENABLE_WEBUI_PASSWORD=<yes|no>' "${README}")" \
     "the usage block must list the env var" || return 1
-  expect_contains "$(cat "${README}")" '`DELUGE_ENABLE_WEBUI_PASSWORD` when set to `no` (default `yes`)' \
+  expect_contains "$(cat "${README}")" '`ENABLE_WEBUI_PASSWORD` when set to `no` (default `yes`)' \
     "Notes must document the switch and default" || return 1
   expect_contains "$(cat "${README}")" 'anyone who can reach' \
     "Notes must state the exposure" || return 1
@@ -631,13 +637,13 @@ Expected: FAIL - the variable is not in README.
 Add to the Usage block after the `-e ENABLE_WEBUI_AUTOCONNECT=<yes|no> \` line:
 
 ```text
-    -e DELUGE_ENABLE_WEBUI_PASSWORD=<yes|no> \
+    -e ENABLE_WEBUI_PASSWORD=<yes|no> \
 ```
 
 Add a Notes paragraph after the `ENABLE_WEBUI_AUTOCONNECT` paragraph:
 
 ```text
-`DELUGE_ENABLE_WEBUI_PASSWORD` when set to `no` (default `yes`) disables the Deluge Web UI
+`ENABLE_WEBUI_PASSWORD` when set to `no` (default `yes`) disables the Deluge Web UI
 Login prompt so the Web UI opens directly as an admin user. Anyone who can reach the Web UI port
 then has admin access without a password - only use this when access is restricted by a reverse
 proxy or firewall. The stored Web UI password is left untouched and works again when the variable
@@ -646,7 +652,7 @@ is set back to `yes`.
 
 - [ ] **Step 4: Run the Task 5 test**
 
-Run: `bash tests/webui-password-test.sh` -> `21 tests, 0 failures`.
+Run: `bash tests/webui-password-test.sh` -> `43 tests, 0 failures`.
 
 ---
 
@@ -661,8 +667,8 @@ Run: `bash tests/webui-password-test.sh` -> `21 tests, 0 failures`.
 - [ ] **Step 1: Run all bash suites and the language gates**
 
 Run:
-- `bash tests/webui-password-test.sh` -> `21 tests, 0 failures`
-- `bash tests/webui-autoconnect-test.sh` -> `53 tests, 0 failures`
+- `bash tests/webui-password-test.sh` -> `43 tests, 0 failures`
+- `bash tests/webui-autoconnect-test.sh` -> `55 tests, 0 failures`
 - `bash tests/geoip-refresh-test.sh` -> `31 tests, 0 failures`
 - `shellcheck run/nobody/start.sh build/root/install.sh tests/webui-password-test.sh` -> exit 0
 - `shfmt -d -i 2 -ci run/nobody/start.sh build/root/install.sh tests/webui-password-test.sh` -> no diff
@@ -690,4 +696,4 @@ Expected: FAIL for each mutation, then PASS again after reverting.
 - [ ] **Step 3: Confirm final clean state**
 
 Run: `bash tests/webui-password-test.sh && bash tests/webui-autoconnect-test.sh && bash tests/geoip-refresh-test.sh`
-Expected: `21 tests, 0 failures`; `53 tests, 0 failures`; `31 tests, 0 failures`.
+Expected: `43 tests, 0 failures`; `55 tests, 0 failures`; `31 tests, 0 failures`.

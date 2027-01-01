@@ -18,7 +18,7 @@
 - The old literal may appear only in `docs/agent/decisions/0005-webui-password-var-name-default.md` and `docs/agent/decisions/0007-enable-webui-password-name.md`; it must not appear in code, tests, README, specs, plans, glossary or ADRs 0004/0006.
 - Python style: stdlib only, type hints, docstrings on module and non-`_` functions, ASCII, max 50 non-blank lines per function, ruff `line-length = 120`, mypy `python_version = "3.11"`.
 - Bash style: 2-space indent, `set -euo pipefail` in suites, `shellcheck` and `shfmt -d -i 2 -ci` clean.
-- Suites: `tests/webui-password-test.sh` **42 tests**, `tests/webui-autoconnect-test.sh` **55**, `tests/geoip-refresh-test.sh` **31**; no new tests in this change.
+- Suites: `tests/webui-password-test.sh` **43 tests**, `tests/webui-autoconnect-test.sh` **55**, `tests/geoip-refresh-test.sh` **31**; no new tests in this change.
 - No commit steps; the chain commits in `finalising`.
 
 ## Review Focus
@@ -71,7 +71,7 @@ No logic changes.
 - [ ] **Step 4: Run the helper tests and the full password suite**
 
 Run: `bash tests/webui-password-test.sh`
-Expected: `42 tests, 0 failures`. (The remaining selector/install/README tests still pass against unchanged `start.sh`/`install.sh`/README.)
+Expected: `43 tests, 0 failures`. (The remaining selector/install/README tests still pass against unchanged `start.sh`/`install.sh`/README.)
 
 ---
 
@@ -114,7 +114,7 @@ No logic changes.
 - [ ] **Step 4: Run the selector tests and the full password suite**
 
 Run: `bash tests/webui-password-test.sh`
-Expected: `42 tests, 0 failures`.
+Expected: `43 tests, 0 failures`.
 
 ---
 
@@ -155,7 +155,7 @@ Expected: FAIL — README still names the old variable.
 - [ ] **Step 4: Run the tests and full password suite**
 
 Run: `bash tests/webui-password-test.sh`
-Expected: `42 tests, 0 failures`.
+Expected: `43 tests, 0 failures`.
 
 ---
 
@@ -184,7 +184,7 @@ Expected before edits: matches include code/tests/README, the issue #18 spec and
   - the "Reported by" entry becomes "an `arch-delugevpn` migration wants a passwordless Web UI option (now `ENABLE_WEBUI_PASSWORD=no`) parity (or a documented supported way to disable web UI auth)".
   - the Problem sentence becomes "The archived `arch-delugevpn` image supported a passwordless Web UI option, which removed the Deluge Web UI Login window."
   - Decision row 3 becomes: `| 3 | ENABLE_WEBUI_PASSWORD, default yes | Keep the previous arch-delugevpn-derived name (ADR 0005, superseded by ADR 0007); default no; both names as aliases | ADR 0007, *Web UI password* |` (with the value cells in backticks as in the other rows).
-- `docs/agent/plans/2026-12-31-webui-password-disable.md`: replace every occurrence of the previous variable name with `ENABLE_WEBUI_PASSWORD`; leave the historical banner's `42/55/31` counts unchanged.
+- `docs/agent/plans/2026-12-31-webui-password-disable.md`: replace every occurrence of the previous variable name with `ENABLE_WEBUI_PASSWORD`; leave the historical banner's `43/55/31` counts unchanged.
 
 - [ ] **Step 3: Update ADRs 0004/0006 and the rename spec's remaining literal**
 
@@ -210,7 +210,7 @@ Expected: only
 - [ ] **Step 1: Run all three suites**
 
 Run: `bash tests/webui-password-test.sh && bash tests/webui-autoconnect-test.sh && bash tests/geoip-refresh-test.sh`
-Expected: `42 tests, 0 failures`; `55 tests, 0 failures`; `31 tests, 0 failures`.
+Expected: `43 tests, 0 failures`; `55 tests, 0 failures`; `31 tests, 0 failures`.
 
 - [ ] **Step 2: Run static gates**
 

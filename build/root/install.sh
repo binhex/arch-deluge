@@ -81,6 +81,13 @@ deluge_lookup_new="component.get('WebPlugin.' + name.lower().replace('-', '_').r
 sed -i "s~component\.get('WebPlugin\.' + name)~${deluge_lookup_new}~g" \
   /usr/lib/python3*/site-packages/deluge/ui/web/pluginmanager.py
 
+# verify the web ui auth hook points exist in the installed deluge, so a package update that
+# changes them fails the image build instead of shipping a broken switch
+if ! python3 /home/nobody/webui_password.py --check; then
+  echo "[crit] Web UI auth hook points are missing from the installed deluge, exiting build process..."
+  exit 1
+fi
+
 # custom
 ####
 
@@ -160,6 +167,7 @@ env_vars=(
 	"GLUETUN_INCOMING_PORT:no:false:false"
 	"DELUGE_DAEMON_LOG_LEVEL:info:false:false"
 	"DELUGE_WEB_LOG_LEVEL:info:false:false"
+	"ENABLE_WEBUI_PASSWORD:yes:false:false"
 	"ENABLE_STARTUP_SCRIPTS:no:false:false"
 	"STARTUP_SCRIPTS_MODE:wait:false:false"
 )

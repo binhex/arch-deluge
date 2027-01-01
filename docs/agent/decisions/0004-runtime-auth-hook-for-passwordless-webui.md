@@ -2,10 +2,11 @@
 
 Deluge has no supported passwordless web UI: `web.conf` only holds `pwd_salt`/`pwd_sha1`, there is
 no environment variable or CLI flag, and the Login window is driven by `check_session` in the web
-UI's own JSON API. The image therefore implements `DELUGE_ENABLE_WEBUI_PASSWORD=no` by starting
+UI's own JSON API. The image therefore implements `ENABLE_WEBUI_PASSWORD=no` by starting
 `deluge-web` through a runtime helper that overrides Deluge's web auth component in-process, so
-every request that reaches the web port is treated as a logged-in admin and the Login window never
-appears. No Deluge source file and no JavaScript bundle is edited.
+every request that reaches the web port is treated as a logged-in admin and the Login window is not
+shown on page load (it can still appear after Logout and is dismissed with an empty password). No
+Deluge source file and no JavaScript bundle is edited.
 
 ## Considered Options
 
@@ -23,7 +24,6 @@ appears. No Deluge source file and no JavaScript bundle is edited.
 - The hook depends on Deluge internal class and method names, not on source text. A Deluge update
   that changes them is caught by a build-time verification so the image build fails before release;
   if it slips through, container start logs a warning and runs with the normal password prompt.
-- The name and the stored web UI password in `web.conf` are kept: re-enabling the password needs no
-  repair, and existing `arch-delugevpn` migrations keep their environment variable.
+- The stored web UI password in `web.conf` is kept: re-enabling the password needs no repair.
 - While disabled, the web UI is open to every client that can reach its port; the README must say
-  so. The setting defaults to `yes` (see ADR 0005).
+  so. The setting defaults to `yes` (see ADR 0007).

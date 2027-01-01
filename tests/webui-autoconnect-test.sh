@@ -247,6 +247,18 @@ function test_hostlist_with_dict_entries_is_left_alone() {
     "an unknown hostlist shape must not be rewritten" || return 1
 }
 
+function test_hostlist_without_hosts_list_is_left_alone() {
+  write_auth
+  printf '%s\n' '{"file": 3, "format": 1}' '{"not_hosts": []}' >"${WORK}/hostlist.conf"
+  local before
+  before=$(md5sum "${WORK}/hostlist.conf" | cut -d' ' -f1)
+  run_helper
+  expect_eq '0' "${HELPER_STATUS}" "a hostlist without hosts must not fail the container" || return 1
+  expect_eq "${before}" "$(md5sum "${WORK}/hostlist.conf" | cut -d' ' -f1)" \
+    "a hostlist without hosts must not be rewritten" || return 1
+  expect_contains "${HELPER_OUTPUT}" 'no hosts list' "the cause must be reported" || return 1
+}
+
 function test_malformed_hostlist_writes_nothing() {
   write_auth
   printf '{"file": 3, "format": 1}\nnot json at all\n' >"${WORK}/hostlist.conf"
@@ -659,6 +671,24 @@ function test_rewritten_hostlist_is_private_but_web_conf_keeps_its_mode() {
   expect_eq '600' "$(stat -c %a "${WORK}/hostlist.conf")" \
     "the file carrying the daemon password must be 0600 after a rewrite" || return 1
   expect_eq '640' "$(stat -c %a "${WORK}/web.conf")" "web.conf must keep the mode the user set" || return 1
+}
+
+function test_gitignore_ignores_python_caches() {
+  if [[ ! -f "${ROOT}/.gitignore" ]]; then
+    echo "    the repository must have a .gitignore" >&2
+    return 1
+  fi
+  if ! git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "    (not a git checkout; skipping ignore check)"
+    return 0
+  fi
+  local path
+  for path in run/nobody/__pycache__/example.pyc .mypy_cache/example .ruff_cache/example .pytest_cache/example .coverage progress.md; do
+    if ! git -C "${ROOT}" -c core.excludesfile=/dev/null check-ignore -q "${path}"; then
+      echo "    the repo .gitignore must ignore ${path}" >&2
+      return 1
+    fi
+  done
 }
 
 function run_suite() {

@@ -84,8 +84,8 @@ def read_localclient_password(config_dir: str) -> str | None:
     return password
 
 
-def load_config(path: str) -> dict | None:
-    """Return the last JSON object in ``path``; None when absent, ConfigError when unparseable."""
+def _read_config_text(path: str) -> str | None:
+    """Return the config file text, or None when the file is absent or empty."""
     if not os.path.exists(path):
         return None
     try:
@@ -96,6 +96,11 @@ def load_config(path: str) -> dict | None:
     if not text.strip():
         # an empty file is a broken config, not an unparseable one: Deluge treats it as fresh
         return None
+    return text
+
+
+def _last_json_object(text: str) -> tuple[dict, int]:
+    """Return the last JSON object and its end offset; raise when none decodes."""
     # Deluge's own Config.load scans for objects and takes the last one as the config,
     # so a file holding only the config object is as valid as version + config.
     decoder = json.JSONDecoder()
@@ -116,6 +121,19 @@ def load_config(path: str) -> dict | None:
         offset = end
     if not isinstance(config, dict):
         raise ConfigError("no JSON object found")
+    return config, config_end
+
+
+def load_config(path: str) -> dict | None:
+    """Return the last JSON object in ``path``.
+
+    Return None when the file is absent, empty, or holds only a version header. Raise ConfigError
+    when the file cannot be read or parsed.
+    """
+    text = _read_config_text(path)
+    if text is None:
+        return None
+    config, config_end = _last_json_object(text)
     trailing = text[config_end:].strip()
     if set(config) <= {"file", "format"}:
         if trailing:
@@ -131,7 +149,8 @@ def save_config(path: str, file_version: int, data: dict, secret: bool = False) 
 
     The mode follows Deluge's own ``Config.save``: a new file is 0600 (Deluge writes a
     ``NamedTemporaryFile`` with that mode and moves it into place), and rewriting an existing file
-    keeps the mode that file already had, so a hardened ``/config`` stays hardened.
+    keeps the mode that file already had, so a hardened ``/config`` stays hardened. When ``secret``
+    is true, the file is always written as 0600.
     """
     resolved = os.path.realpath(path)
     temp_path = ""

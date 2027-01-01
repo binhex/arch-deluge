@@ -1,6 +1,6 @@
 # Rename the web UI password toggle to ENABLE_WEBUI_PASSWORD
 
-- **Status:** approved design (grilled 2026-12-31), implementation pending
+- **Status:** approved design (grilled 2026-12-31), implemented
 - **Date:** 2026-12-31
 - **Target:** `/data/arch-deluge`, branch `master` only (ADR 0003)
 - **Follows:** issue #18 web UI password feature (spec
@@ -54,7 +54,9 @@ only in ADR 0005 (superseded history) and ADR 0007 (the rename record).
 
 **Out of scope:** accepting or warning about the old variable name; changing defaults, parsing or
 failure behaviour; `arch-delugevpn`; the `libtorrentv1` branch (ADR 0003); base-image
-healthcheck/`portset.sh`; rewriting ADR 0005's historical body; the historical review ledgers.
+healthcheck/`portset.sh`; rewriting ADR 0005's historical body; the rename itself does not rewrite
+historical review ledgers (three resolved ledgers and the geoip residual trim were cleared by the
+2026-12-31 finalising triage, as recorded in that triage's `REVIEW_TRIAGE_STATUS` decision).
 
 ## Settled decisions
 
@@ -107,13 +109,13 @@ No code path reads the old name; no compatibility branch is added.
 ## Testing
 
 Update `tests/webui-password-test.sh` (all env assignments, `env -u` unsets and expected
-messages) — no new tests; the suites stay at **42** password tests, **55** autoconnect and **31**
+messages) — no new tests; the suites stay at **43** password tests, **55** autoconnect and **31**
 geoip. The old name being unread is proven by the grep verification below (no old-name literal in
 any code or test file).
 
 Verification commands:
 
-- `bash tests/webui-password-test.sh` -> `42 tests, 0 failures`
+- `bash tests/webui-password-test.sh` -> `43 tests, 0 failures`
 - `bash tests/webui-autoconnect-test.sh` -> `55 tests, 0 failures`
 - `bash tests/geoip-refresh-test.sh` -> `31 tests, 0 failures`
 - `shellcheck` + `shfmt -d -i 2 -ci` on `run/nobody/start.sh`, `build/root/install.sh`,
@@ -145,5 +147,5 @@ Implementation-level gaps the grill did not settle, decided from the repo:
 | --- | --- | --- |
 | Spec filename | `docs/agent/specs/2026-12-31-enable-webui-password-rename-design.md` | mirrors the topic naming and sits beside the issue #18 spec |
 | Old name in this spec | Not written literally; the spec points to ADR 0005/0007 | honours the grill decision that the old name appears only in ADR history |
-| Old-name regression coverage | No new tests; the grep check proves no old-name literal remains in code, tests, README or docs | honours the old-name-only-in-ADRs rule without doc-derived test fixtures; suite stays at 42 tests |
+| Old-name regression coverage | No new tests; the grep check proves no old-name literal remains in code, tests, README or docs | honours the old-name-only-in-ADRs rule without doc-derived test fixtures; suite stays at 43 tests |
 | Existing spec decision row 3 | Rewrite to the new name with rejected "keep previous name (ADR 0005, superseded by ADR 0007)" | the old row records the reversed decision; the successor ADR must show in the row |

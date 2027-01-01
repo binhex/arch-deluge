@@ -237,6 +237,29 @@ function webui_autoconnect() {
   fi
 }
 
+function webui_auth_parameters() {
+
+  local LC_ALL=C
+  local value="${ENABLE_WEBUI_PASSWORD:-}"
+  local lower="${value,,}"
+
+  # trim surrounding whitespace, matching the helper's value rule
+  lower="${lower#"${lower%%[![:space:]]*}"}"
+  lower="${lower%"${lower##*[![:space:]]}"}"
+
+  if [[ "${lower}" == "no" ]]; then
+    echo "/home/nobody/webui_password.py"
+    return 0
+  fi
+
+  if [[ -n "${lower}" && "${lower}" != "yes" ]]; then
+    echo "[warn] Unrecognised ENABLE_WEBUI_PASSWORD value '${value}', Web UI password stays enabled" >&2
+  fi
+
+  echo "/usr/bin/deluge-web"
+
+}
+
 function main() {
 
   # download geoip
@@ -257,6 +280,9 @@ function main() {
     echo "[info] Using WEBUI_PORT=${WEBUI_PORT}"
   fi
 
+  local app_parameters
+  app_parameters=$(webui_auth_parameters)
+
   echo "[info] Starting ${APPNAME} Web UI..."
   portset.sh \
     --app-name "${APPNAME}" \
@@ -265,7 +291,7 @@ function main() {
     --gluetun-control-server-port "${GLUETUN_CONTROL_SERVER_PORT}" \
     --gluetun-control-server-username "${GLUETUN_CONTROL_SERVER_USERNAME}" \
     --gluetun-control-server-password "${GLUETUN_CONTROL_SERVER_PASSWORD}" \
-    --app-parameters /usr/bin/deluge-web \
+    --app-parameters "${app_parameters}" \
     --do-not-daemonize \
     --port "${WEBUI_PORT}" \
     --config /config \

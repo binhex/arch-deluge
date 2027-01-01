@@ -32,6 +32,7 @@ docker run -d \
     -e GLUETUN_CONTROL_SERVER_PASSWORD=<password> \
     -e WEBUI_PORT=<port> \
     -e ENABLE_WEBUI_AUTOCONNECT=<yes|no> \
+    -e ENABLE_WEBUI_PASSWORD=<yes|no> \
     -e DELUGE_DAEMON_LOG_LEVEL=<critical|error|warning|info|debug> \
     -e DELUGE_WEB_LOG_LEVEL=<critical|error|warning|info|debug> \
     -e ENABLE_STARTUP_SCRIPTS=<yes|no> \
@@ -89,6 +90,12 @@ script runs, or `parallel` to run all scripts at the same time.
 Deluge Web UI's default daemon. With the default, the Web UI connects to the daemon inside this
 container by itself after a restart, so it no longer stops on the connection manager; a valid
 default daemon you set yourself is never overwritten.
+
+`ENABLE_WEBUI_PASSWORD` when set to `no` (default `yes`) disables the Deluge Web UI
+Login prompt so the Web UI opens directly as an admin user. Anyone who can reach the Web UI port
+then has admin access without a password - only use this when access is restricted by a reverse
+proxy or firewall. The stored Web UI password is left untouched and works again when the variable
+is set back to `yes`.
 
 User ID (PUID) and Group ID (PGID) can be found by issuing the following command
 for the user you want to run the container as:-
