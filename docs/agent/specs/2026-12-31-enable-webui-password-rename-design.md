@@ -10,10 +10,10 @@
 ## Problem
 
 The uncommitted issue #18 feature names its opt-out variable after the archived `arch-delugevpn`
-image (`DELUGE_ENABLE_WEBUI_PASSWORD`, settled in ADR 0005). That name differs from this image's
-own convention (`ENABLE_WEBUI_AUTOCONNECT`). The operator wants `ENABLE_WEBUI_PASSWORD` instead.
-The previous literal is recorded in ADR 0005 and in the superseding ADR 0007; it is not repeated
-in this spec because it must survive only in ADR history.
+image (settled in ADR 0005). That name differs from this image's own convention
+(`ENABLE_WEBUI_AUTOCONNECT`). The operator wants `ENABLE_WEBUI_PASSWORD` instead. The previous
+literal is recorded in ADR 0005 and in the superseding ADR 0007; it is not repeated in this spec
+because it must survive only in ADR history.
 
 Facts verified before design:
 
@@ -39,8 +39,8 @@ only in ADR 0005 (superseded history) and ADR 0007 (the rename record).
   exposure warning string
 - `run/nobody/start.sh` — selector reads `ENABLE_WEBUI_PASSWORD` and warns with the new name
 - `build/root/install.sh` — `env_vars` entry `"ENABLE_WEBUI_PASSWORD:yes:false:false"`
-- `tests/webui-password-test.sh` — rename all env assignments/unsets/expected strings; add tests
-  that the old name is ignored by both the helper and the `start.sh` selector
+- `tests/webui-password-test.sh` — rename all env assignments/unsets/expected strings (no new
+  tests; the old name being unread is proven by the grep verification below)
 - `README.md` — usage line `-e ENABLE_WEBUI_PASSWORD=<yes|no> \` and the Notes paragraph
 - `docs/agent/specs/2026-12-31-webui-password-disable-design.md` — rename every occurrence and
   update its settled-decision row 3
@@ -106,17 +106,14 @@ No code path reads the old name; no compatibility branch is added.
 
 ## Testing
 
-Update `tests/webui-password-test.sh` (all env usage and expected messages) and add two tests so
-the suite reaches **44 tests** (autoconnect **55**, geoip **31** unchanged):
-
-| New test | Fixture | Expected |
-| --- | --- | --- |
-| `test_old_password_var_is_ignored_by_helper` | old variable `no`, `ENABLE_WEBUI_PASSWORD` unset | exit 0, `called_start=1`, `check_request_ok=0`, no exposure warning mentioning the new name |
-| `test_old_password_var_is_ignored_by_selector` | `run_start_sh_selector` with old variable `no`, new unset | outputs `/usr/bin/deluge-web`, no warning on stderr |
+Update `tests/webui-password-test.sh` (all env assignments, `env -u` unsets and expected
+messages) — no new tests; the suites stay at **42** password tests, **55** autoconnect and **31**
+geoip. The old name being unread is proven by the grep verification below (no old-name literal in
+any code or test file).
 
 Verification commands:
 
-- `bash tests/webui-password-test.sh` -> `44 tests, 0 failures`
+- `bash tests/webui-password-test.sh` -> `42 tests, 0 failures`
 - `bash tests/webui-autoconnect-test.sh` -> `55 tests, 0 failures`
 - `bash tests/geoip-refresh-test.sh` -> `31 tests, 0 failures`
 - `shellcheck` + `shfmt -d -i 2 -ci` on `run/nobody/start.sh`, `build/root/install.sh`,
@@ -148,6 +145,5 @@ Implementation-level gaps the grill did not settle, decided from the repo:
 | --- | --- | --- |
 | Spec filename | `docs/agent/specs/2026-12-31-enable-webui-password-rename-design.md` | mirrors the topic naming and sits beside the issue #18 spec |
 | Old name in this spec | Not written literally; the spec points to ADR 0005/0007 | honours the grill decision that the old name appears only in ADR history |
-| Old-name regression coverage | Two new tests in `tests/webui-password-test.sh` (helper + selector) | proves neither layer reads or warns about the old name; brings the password suite to 44 tests |
-| Plan banner counts | Update `42/55/31` to `44/55/31` after the two new tests | keeps the historical plan banner accurate |
+| Old-name regression coverage | No new tests; the grep check proves no old-name literal remains in code, tests, README or docs | honours the old-name-only-in-ADRs rule without doc-derived test fixtures; suite stays at 42 tests |
 | Existing spec decision row 3 | Rewrite to the new name with rejected "keep previous name (ADR 0005, superseded by ADR 0007)" | the old row records the reversed decision; the successor ADR must show in the row |
